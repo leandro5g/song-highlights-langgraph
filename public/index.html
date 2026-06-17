@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Song Recommender — Debug Chat</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0d14;
+    --surface: #13131f;
+    --surface2: #1a1a2e;
+    --surface3: #1f1f35;
+    --border: #2a2a45;
+    --accent: #6366f1;
+    --accent2: #818cf8;
+    --user-bg: #312e81;
+    --ai-bg: #1e1e35;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --node-chat: #3b82f6;
+    --node-save: #10b981;
+    --node-sum: #f59e0b;
+    --json-key: #93c5fd;
+    --json-string: #86efac;
+    --json-number: #fca5a5;
+    --json-bool: #c4b5fd;
+    --json-null: #94a3b8;
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── HEADER ── */
+  #header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  #header h1 { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+
+  #api-url-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+    padding: 3px 10px;
+    font-size: 12px;
+    width: 200px;
+    outline: none;
+    font-family: monospace;
+  }
+
+  #api-url-input:focus { border-color: var(--accent); color: var(--text); }
+
+  #status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    flex-shrink: 0;
+    transition: background 0.3s;
+  }
+  #status-dot.ok  { background: #10b981; }
+  #status-dot.err { background: #ef4444; }
+
+  .user-selector {
+    display: flex; gap: 6px; margin-left: auto; align-items: center;
+  }
+  .user-selector label { font-size: 12px; color: var(--text-muted); }
+  .user-selector select {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); border-radius: var(--radius-sm);
+    padding: 4px 10px; font-size: 13px; cursor: pointer; outline: none;
+  }
+  #reset-btn {
+    background: var(--surface3); border: 1px solid var(--border);
+    color: var(--text-muted); border-radius: var(--radius-sm);
+    padding: 4px 12px; font-size: 12px; cursor: pointer;
+  }
+  #reset-btn:hover { color: var(--text); }
+
+  /* ── APP LAYOUT ── */
+  #app { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── CHAT PANEL ── */
+  #chat-panel {
+    width: 42%; min-width: 300px;
+    display: flex; flex-direction: column;
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  #messages {
+    flex: 1; overflow-y: auto;
+    padding: 20px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+    scroll-behavior: smooth;
+  }
+  #messages::-webkit-scrollbar { width: 4px; }
+  #messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .msg {
+    display: flex; flex-direction: column;
+    max-width: 85%;
+    animation: fadeIn 0.22s ease;
+  }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+
+  .msg.user { align-self: flex-end; align-items: flex-end; }
+  .msg.ai   { align-self: flex-start; align-items: flex-start; }
+
+  .msg-label {
+    font-size: 11px; color: var(--text-dim); margin-bottom: 4px;
+    font-weight: 500; letter-spacing: 0.5px; text-transform: uppercase;
+  }
+  .msg-bubble {
+    padding: 10px 14px; border-radius: var(--radius);
+    font-size: 14px; line-height: 1.55;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .msg.user .msg-bubble { background: var(--user-bg); border-bottom-right-radius: 4px; }
+  .msg.ai   .msg-bubble { background: var(--ai-bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+
+  .typing-dots { display: inline-flex; gap: 4px; align-items: center; }
+  .typing-dots span {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--text-dim); display: inline-block;
+    animation: bounce 1.2s infinite;
+  }
+  .typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.30s; }
+  @keyframes bounce { 0%,80%,100%{transform:scale(1);} 40%{transform:scale(1.4);} }
+
+  #chat-input-wrap {
+    padding: 12px 16px; border-top: 1px solid var(--border);
+    display: flex; gap: 8px; align-items: flex-end;
+    background: var(--surface);
+  }
+  #msg-input {
+    flex: 1; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--radius); color: var(--text);
+    padding: 10px 14px; font-size: 14px; resize: none;
+    outline: none; font-family: inherit;
+    max-height: 120px; min-height: 42px; line-height: 1.5;
+    transition: border-color 0.2s;
+  }
+  #msg-input:focus { border-color: var(--accent); }
+  #msg-input::placeholder { color: var(--text-dim); }
+  #msg-input:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  #send-btn {
+    background: var(--accent); border: none; border-radius: var(--radius-sm);
+    color: white; padding: 10px 18px; font-size: 13px; font-weight: 600;
+    cursor: pointer; height: 42px; flex-shrink: 0; transition: background 0.15s;
+  }
+  #send-btn:hover:not(:disabled) { background: var(--accent2); }
+  #send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* ── DEBUG PANEL ── */
+  #debug-panel {
+    flex: 1; display: flex; flex-direction: column;
+    background: var(--surface); overflow: hidden;
+  }
+  #debug-header {
+    padding: 10px 20px; border-bottom: 1px solid var(--border);
+    font-size: 12px; font-weight: 700; color: var(--text-muted);
+    letter-spacing: 0.6px; text-transform: uppercase;
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface2); flex-shrink: 0;
+  }
+  #turn-badge {
+    margin-left: auto; font-size: 11px; font-weight: 400;
+    background: var(--surface3); border: 1px solid var(--border);
+    padding: 2px 10px; border-radius: 20px;
+  }
+
+  #debug-content {
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  #debug-content::-webkit-scrollbar { width: 4px; }
+  #debug-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* sections */
+  .section {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .section-title {
+    padding: 8px 14px; font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.7px;
+    background: var(--surface3); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px; color: var(--text-muted);
+    cursor: pointer; user-select: none;
+  }
+  .section-title:hover { color: var(--text); }
+  .section-title .chevron { margin-left: auto; transition: transform 0.2s; font-style: normal; }
+  .section-title.open .chevron { transform: rotate(180deg); }
+  .section-body { padding: 12px 14px; }
+  .section-body.hidden { display: none; }
+
+  /* flow */
+  .flow {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    font-size: 12px;
+  }
+  .flow-node {
+    padding: 3px 12px; border-radius: 20px; font-weight: 600;
+    font-size: 11px; letter-spacing: 0.3px;
+  }
+  .n-start { background: rgba(99,102,241,.18); color: #a5b4fc; border: 1px solid rgba(99,102,241,.35); }
+  .n-end   { background: rgba(71,85,105,.25); color: #94a3b8; border: 1px solid rgba(71,85,105,.4); }
+  .n-chat  { background: rgba(59,130,246,.18); color: #93c5fd; border: 1px solid rgba(59,130,246,.35); }
+  .n-savePreferences { background: rgba(16,185,129,.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,.35); }
+  .n-summarize { background: rgba(245,158,11,.18); color: #fcd34d; border: 1px solid rgba(245,158,11,.35); }
+  .flow-arrow { color: var(--text-dim); }
+
+  /* explanation cards */
+  .exp-list { display: flex; flex-direction: column; gap: 8px; }
+  .exp-card {
+    display: flex; gap: 10px; align-items: flex-start;
+    padding: 8px 10px; background: var(--surface3);
+    border-radius: var(--radius-sm); border-left: 3px solid var(--border);
+  }
+  .exp-card.chat             { border-left-color: var(--node-chat); }
+  .exp-card.savePreferences  { border-left-color: var(--node-save); }
+  .exp-card.summarize        { border-left-color: var(--node-sum); }
+  .exp-badge {
+    font-size: 10px; font-weight: 700; padding: 2px 7px;
+    border-radius: 20px; white-space: nowrap; flex-shrink: 0; margin-top: 1px;
+  }
+  .exp-badge.chat            { background: rgba(59,130,246,.2); color: #93c5fd; }
+  .exp-badge.savePreferences { background: rgba(16,185,129,.2); color: #6ee7b7; }
+  .exp-badge.summarize       { background: rgba(245,158,11,.2); color: #fcd34d; }
+  .exp-text { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+
+  /* routing text */
+  .routing-text { font-size: 12px; color: var(--text-muted); line-height: 1.65; }
+  .routing-text code {
+    background: var(--surface3); border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 4px; font-size: 11px; font-family: monospace;
+    color: var(--text);
+  }
+  .routing-text strong { color: var(--text); }
+
+  /* JSON */
+  pre.json {
+    background: #090910; border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 10px 12px;
+    font-family: 'Fira Code', 'Cascadia Code', Consolas, monospace;
+    font-size: 11px; line-height: 1.6; overflow-x: auto;
+    white-space: pre; tab-size: 2;
+  }
+  pre.json::-webkit-scrollbar { height: 3px; }
+  pre.json::-webkit-scrollbar-thumb { background: var(--border); }
+  .jk { color: var(--json-key); }
+  .js { color: var(--json-string); }
+  .jn { color: var(--json-number); }
+  .jb { color: var(--json-bool); }
+  .jl { color: var(--json-null); }
+
+  /* node label for multi-node JSON */
+  .node-label {
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--text-dim); margin-bottom: 5px; margin-top: 10px;
+  }
+  .node-label:first-child { margin-top: 0; }
+
+  /* welcome */
+  .welcome {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center;
+    height: 100%; color: var(--text-dim); gap: 10px; padding: 32px;
+  }
+  .welcome-icon { font-size: 36px; }
+  .welcome h2 { font-size: 16px; color: var(--text-muted); font-weight: 600; }
+  .welcome p { font-size: 13px; line-height: 1.6; max-width: 300px; }
+  .pill {
+    display: inline-block; background: var(--surface3);
+    border: 1px solid var(--border); border-radius: 20px;
+    padding: 3px 10px; font-size: 11px; color: var(--text-muted); margin: 2px;
+  }
+
+  /* error */
+  #error-toast {
+    display: none; position: fixed; bottom: 20px; left: 50%;
+    transform: translateX(-50%);
+    background: #7f1d1d; border: 1px solid #b91c1c; color: #fca5a5;
+    padding: 8px 18px; border-radius: var(--radius-sm);
+    font-size: 13px; z-index: 100;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>🎵 Song Recommender</h1>
+  <span id="status-dot" title="Status da API"></span>
+  <input id="api-url-input" value="http://localhost:2024" title="URL da API LangGraph" />
+  <div class="user-selector">
+    <label>Usuário:</label>
+    <select id="user-select">
+      <option value="leandro">leandro</option>
+      <option value="ana">ana</option>
+      <option value="default">default</option>
+    </select>
+    <button id="reset-btn">Reiniciar</button>
+  </div>
+</div>
+
+<div id="app">
+  <div id="chat-panel">
+    <div id="messages"></div>
+    <div id="chat-input-wrap">
+      <textarea id="msg-input" rows="1" placeholder="Digite sua mensagem..." disabled></textarea>
+      <button id="send-btn" disabled>Enviar</button>
+    </div>
+  </div>
+
+  <div id="debug-panel">
+    <div id="debug-header">
+      ⚙ Painel de Debug — LangGraph
+      <span id="turn-badge" style="display:none"></span>
+    </div>
+    <div id="debug-content">
+      <div class="welcome">
+        <div class="welcome-icon">🔍</div>
+        <h2>Painel de Debug</h2>
+        <p>A cada mensagem você verá em tempo real o que acontece internamente no LangGraph.</p>
+        <div style="margin-top:8px">
+          <span class="pill">🗺 Fluxo dos nós</span>
+          <span class="pill">🔀 Roteamento</span>
+          <span class="pill">📋 Estado por nó</span>
+          <span class="pill">🔤 JSON bruto</span>
+        </div>
+        <p style="margin-top:10px;font-size:11px">Inicie o LangGraph com <code style="background:var(--surface3);padding:2px 6px;border-radius:4px;font-family:monospace">npm run langgraph:serve</code> e envie uma mensagem.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="error-toast"></div>
+
+<script>
+// ─── Config ──────────────────────────────────────────────────────
+const GRAPH_ID = 'song_highlights';
+
+let apiUrl = 'http://localhost:2024';
+let assistantId = null;
+let threadId = null;
+let currentUser = 'leandro';
+let isLoading = false;
+let turnCount = 0;
+
+// ─── DOM ─────────────────────────────────────────────────────────
+const messagesEl  = document.getElementById('messages');
+const debugContent = document.getElementById('debug-content');
+const msgInput    = document.getElementById('msg-input');
+const sendBtn     = document.getElementById('send-btn');
+const userSelect  = document.getElementById('user-select');
+const resetBtn    = document.getElementById('reset-btn');
+const apiInput    = document.getElementById('api-url-input');
+const statusDot   = document.getElementById('status-dot');
+const turnBadge   = document.getElementById('turn-badge');
+const errorToast  = document.getElementById('error-toast');
+
+// ─── Helpers ─────────────────────────────────────────────────────
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+
+function setStatus(state) { // 'ok' | 'err' | ''
+  statusDot.className = 'status-dot ' + state;
+  statusDot.id = 'status-dot';
+  if (state === 'ok') statusDot.style.background = '#10b981';
+  else if (state === 'err') statusDot.style.background = '#ef4444';
+  else statusDot.style.background = '#64748b';
+}
+
+function setLoading(v) {
+  isLoading = v;
+  msgInput.disabled = v;
+  sendBtn.disabled = v;
+}
+
+function showError(msg) {
+  errorToast.textContent = '❌ ' + msg;
+  errorToast.style.display = 'block';
+  setTimeout(() => errorToast.style.display = 'none', 4000);
+}
+
+// ─── JSON highlight ───────────────────────────────────────────────
+function highlight(val) {
+  const s = typeof val === 'string' ? val : JSON.stringify(val, null, 2);
+  return s.replace(
+    /("(\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+    m => {
+      if (/^"/.test(m)) return /:$/.test(m) ? `<span class="jk">${m}</span>` : `<span class="js">${m}</span>`;
+      if (/true|false/.test(m)) return `<span class="jb">${m}</span>`;
+      if (/null/.test(m)) return `<span class="jl">${m}</span>`;
+      return `<span class="jn">${m}</span>`;
+    }
+  );
+}
+
+// ─── Message content extraction (LangChain serialized format) ──────
+function extractContent(msg) {
+  if (!msg) return '';
+  // { lc:1, type:'constructor', kwargs:{ content:... } }
+  if (msg.lc === 1 && msg.kwargs) {
+    const c = msg.kwargs.content;
+    if (typeof c === 'string') return c;
+    if (Array.isArray(c)) return c.map(x => x.text ?? x.content ?? '').join('');
+  }
+  if (typeof msg.content === 'string') return msg.content;
+  if (Array.isArray(msg.content)) return msg.content.map(x => x.text ?? '').join('');
+  return '';
+}
+
+function msgType(msg) {
+  if (msg.lc === 1) {
+    const id = msg.id || [];
+    if (id.includes('AIMessage')) return 'ai';
+    if (id.includes('HumanMessage')) return 'human';
+  }
+  return msg.type || 'unknown';
+}
+
+// Simplify LangChain serialized messages for display
+function cleanMsg(msg) {
+  return { role: msgType(msg), content: extractContent(msg) };
+}
+
+function cleanOutput(output) {
+  if (!output || typeof output !== 'object') return output;
+  const r = {};
+  for (const [k,v] of Object.entries(output)) {
+    if (k === 'messages' && Array.isArray(v)) r[k] = v.map(cleanMsg);
+    else r[k] = v;
+  }
+  return r;
+}
+
+// ─── SSE parser (async generator) ────────────────────────────────
+async function* parseSSE(response) {
+  const reader = response.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+
+    const parts = buf.split('\n\n');
+    buf = parts.pop() ?? '';
+
+    for (const part of parts) {
+      if (!part.trim()) continue;
+      let eventType = null, dataStr = null;
+      for (const line of part.split('\n')) {
+        if (line.startsWith('event: ')) eventType = line.slice(7).trim();
+        else if (line.startsWith('data: '))  dataStr  = line.slice(6);
+      }
+      yield { event: eventType, data: dataStr };
+    }
+  }
+}
+
+// ─── LangGraph API ────────────────────────────────────────────────
+async function getAssistantId() {
+  const r = await fetch(`${apiUrl}/assistants/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ graph_id: GRAPH_ID }),
+  });
+  if (!r.ok) throw new Error(`/assistants/search → ${r.status}`);
+  const list = await r.json();
+  if (!list.length) throw new Error(`Nenhum assistant com graph_id="${GRAPH_ID}" encontrado`);
+  return list[0].assistant_id;
+}
+
+async function createThread() {
+  const r = await fetch(`${apiUrl}/threads`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  if (!r.ok) throw new Error(`/threads → ${r.status}`);
+  const t = await r.json();
+  return t.thread_id;
+}
+
+async function streamRun(tid, aid, userMessage) {
+  const r = await fetch(`${apiUrl}/threads/${tid}/runs/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      assistant_id: aid,
+      input: {
+        messages: [{ type: 'human', content: [{ type: 'text', text: userMessage }] }],
+        userId: `user-${currentUser}`,
+      },
+      stream_mode: 'updates',
+      config: { configurable: {}, context: { userId: `user-${currentUser}` } },
+    }),
+  });
+  if (!r.ok) throw new Error(`/runs/stream → ${r.status}`);
+
+  const nodesExecuted = [];
+  const nodeOutputs = {};
+
+  for await (const { event, data } of parseSSE(r)) {
+    if (event !== 'updates' || !data) continue;
+    try {
+      const chunk = JSON.parse(data);
+      for (const [node, output] of Object.entries(chunk)) {
+        nodesExecuted.push(node);
+        nodeOutputs[node] = output;
+      }
+    } catch {}
+  }
+
+  return { nodesExecuted, nodeOutputs };
+}
+
+// ─── Chat UI ──────────────────────────────────────────────────────
+function addMessage(role, text) {
+  const el = document.createElement('div');
+  el.className = `msg ${role}`;
+  el.innerHTML = `
+    <div class="msg-label">${role === 'user' ? 'Você' : 'AI'}</div>
+    <div class="msg-bubble">${esc(text)}</div>
+  `;
+  messagesEl.appendChild(el);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function addTypingIndicator() {
+  const el = document.createElement('div');
+  el.className = 'msg ai';
+  el.id = 'typing';
+  el.innerHTML = `
+    <div class="msg-label">AI</div>
+    <div class="msg-bubble">
+      <div class="typing-dots"><span></span><span></span><span></span></div>
+    </div>
+  `;
+  messagesEl.appendChild(el);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function removeTypingIndicator() {
+  document.getElementById('typing')?.remove();
+}
+
+// ─── Debug panel ──────────────────────────────────────────────────
+function nodeClass(n) {
+  return { chat:'n-chat', savePreferences:'n-savePreferences', summarize:'n-summarize',
+           START:'n-start', END:'n-end' }[n] ?? 'n-start';
+}
+
+function renderFlow(nodes) {
+  const all = ['START', ...nodes, 'END'];
+  return '<div class="flow">' + all.map((n, i) =>
+    `<span class="flow-node ${nodeClass(n)}">${esc(n)}</span>` +
+    (i < all.length - 1 ? '<span class="flow-arrow">→</span>' : '')
+  ).join('') + '</div>';
+}
+
+function routingExplanation(nodes, outputs) {
+  const hasSave = nodes.includes('savePreferences');
+  const hasSum  = nodes.includes('summarize');
+  const chatOut = outputs?.chat;
+
+  if (hasSave && hasSum)
+    return `<code>extractedPreferences</code> preenchido → roteou para <strong>savePreferences</strong>. Após salvar, <code>needsSummarization</code> era true → roteou para <strong>summarize</strong>.`;
+  if (hasSave)
+    return `<code>extractedPreferences</code> não era null → <code>routeAfterChat()</code> retornou <strong>"savePreferences"</strong>. Após salvar, <code>needsSummarization</code> era false → <strong>END</strong>.`;
+  if (hasSum)
+    return `<code>needsSummarization</code> era true → <code>routeAfterChat()</code> retornou <strong>"summarize"</strong>.`;
+  return `<code>extractedPreferences</code> era null e <code>needsSummarization</code> era false → <code>routeAfterChat()</code> retornou <strong>"end"</strong>. Caminho mais curto.`;
+}
+
+function nodeExplanation(node, output) {
+  switch (node) {
+    case 'chat': {
+      const hasPrefs = output?.extractedPreferences != null;
+      if (!hasPrefs) return 'Gerou resposta. Nenhuma preferência nova detectada → <code>shouldSavePreferences: false</code>.';
+      const p = output.extractedPreferences;
+      const parts = Object.entries(p || {})
+        .filter(([,v]) => v != null && (Array.isArray(v) ? v.length > 0 : true))
+        .map(([k,v]) => `<strong>${k}</strong>: ${Array.isArray(v) ? v.join(', ') : v}`);
+      return `Gerou resposta e extraiu preferências → ${parts.join(' | ')}`;
+    }
+    case 'savePreferences':
+      return 'Mesclou e persistiu as preferências extraídas no SQLite (upsert por userId).';
+    case 'summarize':
+      return 'Resumiu o histórico da conversa para condensar contexto e economizar tokens.';
+    default:
+      return `Executou o nó <strong>${esc(node)}</strong>.`;
+  }
+}
+
+function makeSection(icon, title, bodyHtml, open = false) {
+  const id = 'sec-' + Math.random().toString(36).slice(2);
+  return `
+    <div class="section">
+      <div class="section-title ${open ? 'open' : ''}" onclick="toggleSection(this,'${id}')">
+        ${icon} ${esc(title)}
+        <em class="chevron">▾</em>
+      </div>
+      <div class="section-body ${open ? '' : 'hidden'}" id="${id}">${bodyHtml}</div>
+    </div>`;
+}
+
+window.toggleSection = function(title, id) {
+  title.classList.toggle('open');
+  document.getElementById(id)?.classList.toggle('hidden');
+};
+
+function renderDebug(nodesExecuted, nodeOutputs) {
+  turnCount++;
+  turnBadge.textContent = `Turno #${turnCount}`;
+  turnBadge.style.display = '';
+
+  // Clean outputs for display (simplify LangChain serialized objects)
+  const cleanOutputs = {};
+  for (const [n, o] of Object.entries(nodeOutputs)) cleanOutputs[n] = cleanOutput(o);
+
+  // 1. Flow
+  const flowHtml = renderFlow(nodesExecuted);
+
+  // 2. Routing
+  const routingHtml = `<p class="routing-text">${routingExplanation(nodesExecuted, cleanOutputs)}</p>`;
+
+  // 3. Explanations
+  const expCards = nodesExecuted.map(n =>
+    `<div class="exp-card ${n}">
+       <span class="exp-badge ${n}">${esc(n)}</span>
+       <span class="exp-text">${nodeExplanation(n, cleanOutputs[n])}</span>
+     </div>`
+  ).join('');
+
+  // 4. JSON per node (clean)
+  const jsonBlocks = nodesExecuted.map(n =>
+    `<div class="node-label">${esc(n)}</div>
+     <pre class="json">${highlight(cleanOutputs[n])}</pre>`
+  ).join('');
+
+  // 5. JSON raw (original from API)
+  const rawBlocks = nodesExecuted.map(n =>
+    `<div class="node-label">${esc(n)}</div>
+     <pre class="json">${highlight(nodeOutputs[n])}</pre>`
+  ).join('');
+
+  debugContent.innerHTML =
+    makeSection('🗺', 'Fluxo executado no LangGraph', flowHtml, true) +
+    makeSection('🔀', 'Decisão de roteamento', routingHtml, true) +
+    makeSection('⚡', 'O que cada nó fez', `<div class="exp-list">${expCards}</div>`, true) +
+    makeSection('📋', 'Estado atualizado por nó (simplificado)', jsonBlocks, true) +
+    makeSection('🔤', 'JSON bruto da API (LangChain serialized)', rawBlocks, false);
+}
+
+// ─── Session init ─────────────────────────────────────────────────
+async function initSession(user) {
+  currentUser = user;
+  threadId = null;
+  messagesEl.innerHTML = '';
+  turnCount = 0;
+  turnBadge.style.display = 'none';
+  debugContent.innerHTML = `
+    <div class="welcome">
+      <div class="welcome-icon">⏳</div>
+      <h2>Inicializando...</h2>
+      <p>Conectando ao LangGraph em <code style="background:var(--surface3);padding:2px 6px;border-radius:4px;font-family:monospace">${esc(apiUrl)}</code></p>
+    </div>`;
+  setLoading(true);
+  setStatus('');
+
+  try {
+    assistantId = await getAssistantId();
+    threadId    = await createThread();
+    setStatus('ok');
+
+    const initMsg = 'Olá! Me apresente de forma amigável e pergunte sobre meu nome e preferências musicais.';
+    addTypingIndicator();
+
+    const { nodesExecuted, nodeOutputs } = await streamRun(threadId, assistantId, initMsg);
+    removeTypingIndicator();
+
+    const chatOut = nodeOutputs?.chat;
+    const msgs = chatOut?.messages ?? [];
+    const lastMsg = msgs.at(-1);
+    const aiText = extractContent(lastMsg) || '(sem resposta)';
+
+    addMessage('ai', aiText);
+    renderDebug(nodesExecuted, nodeOutputs);
+
+  } catch (err) {
+    setStatus('err');
+    removeTypingIndicator();
+    debugContent.innerHTML = `
+      <div class="welcome">
+        <p style="color:#fca5a5;font-size:13px">❌ ${esc(err.message)}</p>
+        <p style="font-size:12px;margin-top:8px">Certifique-se de que o LangGraph está rodando: <code style="background:var(--surface3);padding:2px 6px;border-radius:4px;font-family:monospace">npm run langgraph:serve</code></p>
+      </div>`;
+    showError(err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ─── Send message ─────────────────────────────────────────────────
+async function sendMessage() {
+  const text = msgInput.value.trim();
+  if (!text || isLoading || !threadId) return;
+
+  msgInput.value = '';
+  msgInput.style.height = 'auto';
+  addMessage('user', text);
+  addTypingIndicator();
+  setLoading(true);
+
+  try {
+    const { nodesExecuted, nodeOutputs } = await streamRun(threadId, assistantId, text);
+    removeTypingIndicator();
+
+    const chatOut = nodeOutputs?.chat;
+    const msgs = chatOut?.messages ?? [];
+    const aiText = extractContent(msgs.at(-1)) || '(sem resposta)';
+
+    addMessage('ai', aiText);
+    renderDebug(nodesExecuted, nodeOutputs);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+
+  } catch (err) {
+    removeTypingIndicator();
+    showError(err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ─── Events ───────────────────────────────────────────────────────
+sendBtn.addEventListener('click', sendMessage);
+
+msgInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+
+msgInput.addEventListener('input', () => {
+  msgInput.style.height = 'auto';
+  msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + 'px';
+});
+
+userSelect.addEventListener('change', () => initSession(userSelect.value));
+resetBtn.addEventListener('click', () => initSession(currentUser));
+
+apiInput.addEventListener('change', () => {
+  apiUrl = apiInput.value.trim().replace(/\/$/, '');
+  initSession(currentUser);
+});
+
+// ─── Boot ─────────────────────────────────────────────────────────
+initSession(currentUser);
+</script>
+</body>
+</html>
